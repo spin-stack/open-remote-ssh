@@ -1,6 +1,6 @@
-# What the extension pins from outside it, but its npm packages (pnpm-lock.yaml), go-tools' cmd/task
-# (go.mod) and the actions the workflows run (Dependabot's). It is go-tools' versions format:
-# `versions version <name>` reads an entry from a task, `go tool task versions` says what is behind.
+# What the extension pins from outside it, but its npm packages (pnpm-lock.yaml) and the actions
+# the workflows run, go-tools' among them (Dependabot's). It is go-tools' versions format:
+# `versions version <name>` reads an entry from a task, `task versions` says what is behind.
 
 - name: cosign
   kind: module
@@ -17,4 +17,4 @@
   source: github.com/rhysd/actionlint/cmd/actionlint
   version: v1.7.12
   track: github-release https://github.com/rhysd/actionlint
-  note: go tool task lint:workflows, which task gate runs. spin's version.
+  note: task lint:workflows, which task gate runs. spin's version.
