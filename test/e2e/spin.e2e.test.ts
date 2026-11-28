@@ -9,7 +9,7 @@ import { SpinRefusal } from '../../src/spin/refusal';
 
 // The resolver's core against a real Spinbox installation and the real spin CLI - nothing
 // stands in for either. It needs spin's e2e stack (`task e2e:up` and `task e2e:workspaces` in
-// spin, which need KVM and sudo -n) and is run by `go tool task test:e2e`, which says what to set:
+// spin, which need KVM and sudo -n) and is run by `task test:e2e`, which says what to set:
 //
 //   SPIN_E2E_CLI   spin's bin/spin, the stack's release
 //   SPIN_E2E_HOME  a person's home from spin's hack/e2estack (_output/run/e2e/people/user): a
@@ -82,7 +82,7 @@ afterAll(async () => {
 
 describe('a Spinbox workspace through the real CLI', () => {
     it('is set up for', () => {
-        expect(cliPath && home && commit, 'SPIN_E2E_CLI, SPIN_E2E_HOME and SPIN_E2E_COMMIT: go tool task test:e2e says how').toBeTruthy();
+        expect(cliPath && home && commit, 'SPIN_E2E_CLI, SPIN_E2E_HOME and SPIN_E2E_COMMIT: task test:e2e says how').toBeTruthy();
         expect(fs.existsSync(path.join(home, '.spin', 'config.yaml')), `${home} has no signed-in profile`).toBe(true);
     });
 

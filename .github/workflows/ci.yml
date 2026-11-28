@@ -41,10 +41,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go tool task ci
+      # Task and every go-tools command, from go-tools' latest release, before any job's first
+      # `task`: no go.mod pins them, and an older pin of this action installs the same release.
+      - uses: spin-stack/go-tools@116dfa6befab594f25ad4553e375061e3fa80f27 # v20261128.01
+      - run: task ci
       # The coverage task test wrote, even when a test failed: the summary says so when there is none.
       - if: always()
-        run: go tool task coverage:summary
+        run: task coverage:summary
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

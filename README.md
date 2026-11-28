@@ -57,7 +57,7 @@ proposed API, so it is published outside it: each release's VSIX is attached, wi
 SHA256SUMS, to its [GitHub release](https://github.com/spin-stack/open-remote-ssh/releases).
 `spin vscode install` installs it beside the Spinbox extension, held to the digest the spin
 release pins.
-`go tool task package` builds `spinbox-remote.vsix` from a checkout, and
+`task package` builds `spinbox-remote.vsix` from a checkout, and
 `Extensions: Install from VSIX…` installs it.
 
 An extension may use a proposed API only when the editor is told to let it: in `argv.json`
@@ -76,8 +76,8 @@ server, so the editor is Microsoft's VS Code. Whether its stable release honours
 
 ## Developing
 
-[CONTRIBUTING.md](https://github.com/spin-stack/open-remote-ssh/blob/HEAD/CONTRIBUTING.md): Go (for `go tool task`), Node 22 and pnpm, and
-`go tool task ci` runs what CI runs.
+[CONTRIBUTING.md](https://github.com/spin-stack/open-remote-ssh/blob/HEAD/CONTRIBUTING.md): Go, Node 22, pnpm and go-tools' Task
+(`go install github.com/spin-stack/go-tools/cmd/task@latest`), and `task ci` runs what CI runs.
 
 ## Credit
 

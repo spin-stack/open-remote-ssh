@@ -42,19 +42,20 @@ path.
 - **Indentation:** 4-space (`.editorconfig`). YAML 2-space, JSON tabs. LF, final newline.
 - **Lint:** Biome (`biome.jsonc`), warnings fail; the formatter is off.
 - **Comments:** say *why*. Don't narrate the obvious, and don't narrate what code replaced.
-- **Tooling:** the stack's: Node 22, pnpm through Socket Firewall, `go tool task`
-  (`Taskfile.yml`), every CI step one task. `CONTRIBUTING.md` has the commands.
+- **Tooling:** the stack's: Node 22, pnpm through Socket Firewall, go-tools' `task`
+  (`Taskfile.yml`; `go install github.com/spin-stack/go-tools/cmd/task@latest` once, the
+  `spin-stack/go-tools` action in a workflow), every CI step one task. `CONTRIBUTING.md` has the commands.
 
 ## Build & verify
 
 ```bash
-go tool task install     # pnpm through sfw
-go tool task lint        # biome
-go tool task typecheck   # tsc --noEmit
-go tool task test        # vitest
-go tool task package     # spinbox-remote.vsix
-go tool task ci          # what CI's Gate runs
-go tool task test:e2e SPIN=<spin checkout> VSCODE_COMMIT=<commit>   # against spin's e2e stack
+task install     # pnpm through sfw
+task lint        # biome
+task typecheck   # tsc --noEmit
+task test        # vitest
+task package     # spinbox-remote.vsix
+task ci          # what CI's Gate runs
+task test:e2e SPIN=<spin checkout> VSCODE_COMMIT=<commit>   # against spin's e2e stack
 ```
 
 Write the failing unit test first, then the code; prove a new test can fail by planting the bug.
