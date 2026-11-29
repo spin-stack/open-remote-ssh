@@ -5,6 +5,7 @@
 
 import { spawn } from 'child_process';
 import { type Answer, type CodeResult, readCodeAnswer, readSessionAnswer, type SessionResult } from './contract';
+import { cliCannotRun } from './refusal';
 import { escapeShellArg } from './serverStart';
 
 export interface CodeOptions {
@@ -43,6 +44,12 @@ function confirmingKeyOf(line: string): ConfirmingKey | undefined {
         return undefined;
     }
 }
+
+/** Why a CLI could not be run, by what spawning it failed with. */
+const NOT_RUN: Record<string, string> = {
+    ENOENT: 'does not exist',
+    EACCES: 'is not executable',
+};
 
 interface Ran {
     stdout: string;
@@ -93,9 +100,11 @@ export class SpinCli {
                 }
             });
             child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
-            child.on('error', e => {
+            // A CLI that could not be run at all: no try again runs it.
+            child.on('error', (e: NodeJS.ErrnoException) => {
                 clearTimeout(timer);
-                reject(new Error(`running ${this.binary}: ${e.message}`));
+                reject(cliCannotRun(`the spin CLI Spinbox runs, ${this.binary}, ${NOT_RUN[e.code ?? ''] ?? `cannot run (${e.message})`}. `
+                    + 'Set spinbox.cliPath to a spin CLI, or clear it to run the one Spinbox carries.'));
             });
             child.on('close', exitCode => {
                 signal?.removeEventListener('abort', cancel);

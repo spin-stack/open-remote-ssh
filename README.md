@@ -24,12 +24,16 @@ workspace uses.
   without it is refused with what to do;
 - VS Code reaches the server through a port on this machine's loopback, each of its
   connections an `ssh -W` through that one;
-- whatever refuses - a key the installation has not enrolled (`Spin-Refused:
-  key-not-enrolled`), a profile not signed in, an installation that does not answer - is shown
-  in VS Code with the CLI's words and the one thing to do.
+- what the CLI reports failing - a key the installation has not enrolled, a profile not signed
+  in, a CLI behind the installation's release, an installation that does not answer - is shown
+  by the Spinbox extension as it shows its own, with the one thing to do, and once that is done
+  (signed in, the CLI updated, the key added, Retry) the open runs again by itself; what the
+  resolver refuses itself - this machine's ssh, the server, a CLI that cannot run - it shows
+  with what to do.
 
-The CLI is the setting `remote.spin.cliPath`, or the one the Spinbox extension carries, or `spin`
-on the PATH. `Spinbox: Show Connection Log` shows what each open did.
+The CLI is the one the Spinbox extension runs and updates: its setting `spinbox.cliPath`, or else
+the copy it carries. Spinbox Remote needs the Spinbox extension, which `spin vscode install`
+installs beside it. `Spinbox: Show Connection Log` shows what each open did.
 
 ### OpenSSH 9.9 or newer, on Linux or macOS
 

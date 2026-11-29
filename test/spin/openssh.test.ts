@@ -31,7 +31,6 @@ describe('checkBanner', () => {
     ])('refuses %s, saying what it is, what is needed and why', (_name, banner, says) => {
         const refusal = refusalOf(() => checkBanner(`${banner}\n`));
         expect(refusal?.code).toBe('ssh_outdated');
-        expect(refusal?.temporary).toBe(false);
         expect(refusal?.message).toContain(says);
         expect(refusal?.message).toContain('a workspace needs OpenSSH 9.9 or newer');
         expect(refusal?.message).toContain('post-quantum key exchange mlkem768x25519-sha256');

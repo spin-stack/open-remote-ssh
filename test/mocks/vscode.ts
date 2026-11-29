@@ -7,12 +7,9 @@ export const version = '1.146.0';
 export const env = {
     appCommit: undefined as string | undefined,
     isTelemetryEnabled: false,
-    openExternal(_uri: unknown): Promise<boolean> {
-        return Promise.resolve(true);
-    },
 };
 
-/** Settings a test sets, by their whole id (remote.spin.cliPath); the rest are their defaults. */
+/** Settings a test sets, by their whole id (spinbox.telemetry); the rest are their defaults. */
 export const configOverrides = new Map<string, unknown>();
 
 /** What a resolve said in its progress, in order. */
@@ -39,9 +36,12 @@ export const workspace = {
     },
 };
 
+/** The other extensions installed, by id: what extensions.getExtension finds. */
+export const installed = new Map<string, { packageJSON: { version: string }; activate(): Promise<unknown> }>();
+
 export const extensions = {
-    getExtension(_id: string): { extensionPath: string } | undefined {
-        return undefined;
+    getExtension(id: string) {
+        return installed.get(id);
     },
 };
 
@@ -57,6 +57,9 @@ class MockOutputChannel {
 
 /** What window.showErrorMessage was asked to show: the message, the options, the buttons. */
 export const shownErrors: unknown[][] = [];
+
+/** The button picked in each error shown, in order: none, as one who closes it, once they run out. */
+export const errorPicks: string[] = [];
 
 export enum ProgressLocation {
     Notification = 15,
@@ -92,26 +95,24 @@ export const window = {
     },
     showErrorMessage(message: string, ...items: unknown[]): Promise<unknown> {
         shownErrors.push([message, ...items]);
-        return Promise.resolve(undefined);
-    },
-    createTerminal(_options: unknown) {
-        return { show() { }, sendText(_text: string) { } };
+        return Promise.resolve(errorPicks.shift());
     },
 };
 
 /** The commands activate registered, by id. */
 export const registeredCommands = new Map<string, () => unknown>();
 
+/** What commands.executeCommand was asked to run: the id, then its arguments. */
+export const executed: unknown[][] = [];
+
 export const commands = {
     registerCommand(id: string, handler: () => unknown) {
         registeredCommands.set(id, handler);
         return { dispose: () => registeredCommands.delete(id) };
     },
-};
-
-export const Uri = {
-    parse(value: string) {
-        return { toString: () => value };
+    executeCommand(id: string, ...args: unknown[]): Promise<unknown> {
+        executed.push([id, ...args]);
+        return Promise.resolve(undefined);
     },
 };
 

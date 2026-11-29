@@ -1,36 +1,17 @@
 // The `spin` remote authority: VS Code asks it for `spin+<workspace>`, and it answers with a
-// local port carried to the workspace's server (open.ts). What refuses is shown in VS Code with
-// the one thing to do, never left in a log.
+// local port carried to the workspace's server (open.ts), through the spin CLI Spinbox runs
+// (spinbox.ts). What refuses is shown in VS Code with the one thing to do, never left in a log: a
+// failure the CLI reported by Spinbox, which answers whether to open again, and a refusal of the
+// resolver's own by the resolver.
 
-import * as fs from 'fs';
-import * as path from 'path';
 import * as vscode from 'vscode';
 import type Log from '../logger';
 import { parseSpinAuthority, SPIN_AUTHORITY } from './authority';
 import { SpinCli } from './cli';
 import { openWorkspace, type OpenedWorkspace } from './open';
-import { type Refusal, SpinRefusal } from './refusal';
+import { CliFailure, cliCannotRun, type Refusal, SpinRefusal } from './refusal';
+import { spinbox } from './spinbox';
 import { newTraceparent, traceIdOf } from './trace';
-
-/** The Spinbox extension, which carries the spin CLI of its release. */
-const SPINBOX_EXTENSION = 'spin-stack.spinbox';
-
-/**
- * The spin CLI to run: remote.spin.cliPath when set; else the one the Spinbox extension carries
- * (bin/<platform>-<arch>/spin, vscode-spinbox's src/cli/binary.ts); else spin on the PATH.
- */
-export function spinBinary(setting: string, spinboxPath: string | undefined, platform: string, arch: string): string {
-    if (setting) {
-        return setting;
-    }
-    if (spinboxPath) {
-        const carried = path.join(spinboxPath, 'bin', `${platform}-${arch}`, 'spin');
-        if (fs.existsSync(carried)) {
-            return carried;
-        }
-    }
-    return 'spin';
-}
 
 /** This editor's commit, whose server the workspace runs. A build from source has none. */
 function editorCommit(): string {
@@ -52,48 +33,70 @@ export class SpinboxResolver implements vscode.RemoteAuthorityResolver, vscode.D
         await this.close();
         const commit = editorCommit();
         const traceparent = traced() ? newTraceparent() : undefined;
-        const cli = new SpinCli(spinBinary(
-            vscode.workspace.getConfiguration('remote.spin').get<string>('cliPath', ''),
-            vscode.extensions.getExtension(SPINBOX_EXTENSION)?.extensionPath,
-            process.platform === 'win32' ? 'win32' : process.platform,
-            process.arch,
-        ), process.env, traceparent);
         const trace = traceparent ? ` (trace ${traceIdOf(traceparent)})` : '';
 
         try {
-            const opened = await vscode.window.withProgress({
-                location: vscode.ProgressLocation.Notification,
-                title: `Opening Spinbox workspace ${workspace}`,
-                // spin code waits up to ten minutes for a passkey that adds this computer's key.
-                cancellable: true,
-            }, (progress, token) => {
-                const cancelled = new AbortController();
-                token.onCancellationRequested(() => cancelled.abort());
-                return openWorkspace({
-                    cli, workspace, commit, version: vscode.version, start: true, signal: cancelled.signal,
-                    log: line => this.logger.trace(line),
-                    say: message => progress.report({ message }),
-                });
+            const api = await spinbox();
+            const binary = await api.cliPath().catch((e: unknown) => {
+                throw cliCannotRun(e instanceof Error ? e.message : String(e));
             });
-            this.opened = opened;
-            const localPort = await opened.connection.forwardLocal(opened.port);
-            this.logger.info(`Spinbox workspace '${workspace}' (${opened.workspaceId}) open on 127.0.0.1:${localPort}`);
-            return new vscode.ResolvedAuthority('127.0.0.1', localPort, opened.connectionToken);
+            const cli = new SpinCli(binary, process.env, traceparent);
+            for (;;) {
+                try {
+                    return await this.open(cli, workspace, commit);
+                } catch (e) {
+                    if (!(e instanceof CliFailure)) {
+                        throw e;
+                    }
+                    this.logger.error(`Spinbox refused '${workspace}': ${e.error.code}${trace}`, e.message);
+                    // VS Code tries a resolve it is told is temporary again by itself. On the
+                    // window's first open it tries five times at once, which nothing temporary
+                    // outlasts, so the person is asked there and Spinbox's Retry is the wait. On
+                    // a reconnect it waits longer each time, and says it is reconnecting.
+                    if (e.temporary && context.resolveAttempt > 1) {
+                        throw vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(e.message);
+                    }
+                    if (!await api.showCliError(e.error.envelope)) {
+                        throw vscode.RemoteAuthorityResolverError.NotAvailable(e.message, true);
+                    }
+                    this.logger.info(`Opening Spinbox workspace '${workspace}' again, as Spinbox answered for ${e.error.code}`);
+                }
+            }
         } catch (e) {
             await this.close();
+            if (e instanceof vscode.RemoteAuthorityResolverError) {
+                throw e;
+            }
             if (e instanceof SpinRefusal) {
                 this.logger.error(`Spinbox refused '${workspace}': ${e.refusal.code}${trace}`, e.message);
-                // VS Code tries a temporary one again by itself: said once, on the first try.
-                if (!e.refusal.temporary || context.resolveAttempt === 1) {
-                    void showRefusal(workspace, e.refusal);
-                }
-                throw e.refusal.temporary
-                    ? vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(e.message)
-                    : vscode.RemoteAuthorityResolverError.NotAvailable(e.message, true);
+                void showRefusal(workspace, e.refusal);
+                throw vscode.RemoteAuthorityResolverError.NotAvailable(e.message, true);
             }
             this.logger.error(`Opening Spinbox workspace '${workspace}' failed${trace}`, e);
             throw vscode.RemoteAuthorityResolverError.TemporarilyNotAvailable(e instanceof Error ? e.message : String(e));
         }
+    }
+
+    /** One open of the workspace, with its progress: the local port VS Code connects to, and the server's token. */
+    private async open(cli: SpinCli, workspace: string, commit: string): Promise<vscode.ResolvedAuthority> {
+        const opened = await vscode.window.withProgress({
+            location: vscode.ProgressLocation.Notification,
+            title: `Opening Spinbox workspace ${workspace}`,
+            // spin code waits up to ten minutes for a passkey that adds this computer's key.
+            cancellable: true,
+        }, (progress, token) => {
+            const cancelled = new AbortController();
+            token.onCancellationRequested(() => cancelled.abort());
+            return openWorkspace({
+                cli, workspace, commit, version: vscode.version, start: true, signal: cancelled.signal,
+                log: line => this.logger.trace(line),
+                say: message => progress.report({ message }),
+            });
+        });
+        this.opened = opened;
+        const localPort = await opened.connection.forwardLocal(opened.port);
+        this.logger.info(`Spinbox workspace '${workspace}' (${opened.workspaceId}) open on 127.0.0.1:${localPort}`);
+        return new vscode.ResolvedAuthority('127.0.0.1', localPort, opened.connectionToken);
     }
 
     /** Ends the last resolve's connection, its tunnel with it, so a reconnect holds one. */
@@ -118,15 +121,8 @@ async function showRefusal(workspace: string, refusal: Refusal): Promise<void> {
         { modal: true },
         ...(action ? [action.title] : []),
     );
-    if (!action || pick !== action.title) {
-        return;
-    }
-    if (action.url) {
-        await vscode.env.openExternal(vscode.Uri.parse(action.url));
-    } else if (action.command) {
-        const terminal = vscode.window.createTerminal({ name: 'Spinbox' });
-        terminal.show();
-        terminal.sendText(action.command, false);
+    if (action && pick === action.title) {
+        await vscode.commands.executeCommand(action.command, ...action.args);
     }
 }
 

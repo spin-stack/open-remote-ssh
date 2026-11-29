@@ -4,10 +4,10 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SpinCli } from '../../src/spin/cli';
 import { openWorkspace } from '../../src/spin/open';
-import { SpinRefusal } from '../../src/spin/refusal';
+import { CliFailure } from '../../src/spin/refusal';
 
-// The refusals the real CLI gives before there is any installation to ask: the CLI alone
-// (SPIN_E2E_CLI), no stack. What the person is shown is the CLI's own words and action.
+// The failures the real CLI reports before there is any installation to ask: the CLI alone
+// (SPIN_E2E_CLI), no stack. What Spinbox is handed to show is the envelope the CLI wrote.
 
 const cliPath = process.env.SPIN_E2E_CLI ?? '';
 const COMMIT = 'e646868227c3e3a9e3f24277c8c7220be42c0be7';
@@ -20,7 +20,7 @@ afterEach(() => {
     fs.rmSync(home, { recursive: true, force: true });
 });
 
-async function refusal(start: boolean) {
+async function failure(start: boolean) {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
     for (const name of ['SPIN_ENDPOINT', 'SPIN_TOKEN', 'SPIN_PROFILE']) {
         delete env[name];
@@ -30,8 +30,8 @@ async function refusal(start: boolean) {
             cli: new SpinCli(cliPath, env), workspace: 'ws', commit: COMMIT, start, log: () => undefined,
         });
     } catch (e) {
-        if (e instanceof SpinRefusal) {
-            return e.refusal;
+        if (e instanceof CliFailure) {
+            return e;
         }
         throw e;
     }
@@ -44,20 +44,18 @@ describe('the real spin CLI with no installation', () => {
     });
 
     it('says to sign in when there is no profile', async () => {
-        expect(await refusal(true)).toEqual({
-            code: 'not_signed_in',
-            message: 'not logged in: run \'spin login\', or set SPIN_ENDPOINT and SPIN_TOKEN',
-            action: { title: 'Sign In', command: 'spin login' },
-            temporary: false,
-        });
+        const f = await failure(true);
+        const message = 'not logged in: run \'spin login\', or set SPIN_ENDPOINT and SPIN_TOKEN';
+        expect(f.error).toMatchObject({ code: 'not_signed_in', message, envelope: { error: { code: 'not_signed_in', message } } });
+        expect(f.temporary).toBe(false);
     });
 
     it('says an installation that does not answer is unreachable, to try again', async () => {
         fs.mkdirSync(path.join(home, '.spin'));
         fs.writeFileSync(path.join(home, '.spin', 'config.yaml'), 'profiles:\n  default:\n    endpoint: http://127.0.0.1:1\n    token: st_x\n');
-        const r = await refusal(false);
-        expect(r.code).toBe('unreachable');
-        expect(r.temporary).toBe(true);
-        expect(r.message).toMatch(/connection refused/);
+        const f = await failure(false);
+        expect(f.error.code).toBe('unreachable');
+        expect(f.temporary).toBe(true);
+        expect(f.message).toMatch(/connection refused/);
     }, 5 * 60_000);
 });

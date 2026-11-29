@@ -4,14 +4,17 @@ import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type * as vscodeTypes from 'vscode';
 import { activate } from '../../src/extension';
-import { configOverrides, env, progress, reported, ResolvedAuthority, RemoteAuthorityResolverError, resolvers, shownErrors } from '../mocks/vscode';
+import {
+    configOverrides, env, errorPicks, executed, installed, progress, reported, ResolvedAuthority, RemoteAuthorityResolverError, resolvers, shownErrors,
+} from '../mocks/vscode';
 import { keygen, type Sshd, startSshd } from '../sshd';
 
 // `spin+<workspace>` from the extension's activation to a request answered by the workspace's
-// server, with the CLI and the workspace standing in: a spin that answers `code` and
+// server, with Spinbox, the CLI and the workspace standing in: a Spinbox that names the CLI and
+// answers for the person each failure it is handed, a spin that answers `code` and
 // `ssh-session`, and carries `tunnel` to OpenSSH's sshd, set up as a workspace's (test/sshd.ts),
 // whose every exec answers the server start as the workspace would. The ssh is this machine's,
 // through a wrapper that records what it was run with and logs in as this user, the only one a
@@ -72,6 +75,44 @@ id=$(printf '%s\\n' "$SSH_ORIGINAL_COMMAND" | sed -n 's/.*echo "\\(spinbox-[0-9a
 printf '%s: start\\nexitCode==0==\\nlisteningOn==%s==\\nconnectionToken==%s==\\n%s: end\\n' "$id" ${codePort} ${TOKEN} "$id"
 `;
 
+// Spinbox as the resolver finds it (src/spin/spinbox.ts): the CLI it names, the test's spin
+// unless a test names another, and each failure it is handed kept in shown and answered from
+// answers - as the person dismissing it, once there are none - after onShow, which a test sets
+// to what the person did, such as sign in.
+const spinbox = {
+    cliPath: (): Promise<string> => Promise.resolve(path.join(fixture, 'spin')),
+    shown: [] as unknown[],
+    answers: [] as boolean[],
+    onShow: undefined as (() => void) | undefined,
+    activations: 0,
+};
+const namesTheTestSpin = spinbox.cliPath;
+
+const spinboxApi = {
+    apiVersion: 1,
+    cliPath: () => spinbox.cliPath(),
+    showCliError(envelope: unknown): Promise<boolean> {
+        spinbox.shown.push(envelope);
+        spinbox.onShow?.();
+        return Promise.resolve(spinbox.answers.shift() ?? false);
+    },
+};
+
+function installSpinbox(activated: () => Promise<unknown> = () => Promise.resolve(spinboxApi)) {
+    installed.set('spin-stack.spinbox', {
+        packageJSON: { version: '0.9.0' },
+        activate: () => {
+            spinbox.activations++;
+            return activated();
+        },
+    });
+}
+
+/** How many times activating this extension activated Spinbox. */
+let activatedByActivate: number;
+
+const CARRIED = { workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' };
+
 function answerCode(answer: unknown, exit = 0, before: unknown[] = [], hang = false) {
     fs.writeFileSync(path.join(fixture, 'code.json'), JSON.stringify({ answer, exit, before, hang }));
 }
@@ -125,13 +166,14 @@ beforeAll(async () => {
     const spin = path.join(fixture, 'spin');
     fs.writeFileSync(spin, FAKE_SPIN, { mode: 0o755 });
     env.appCommit = COMMIT;
-    configOverrides.set('remote.spin.cliPath', spin);
+    installSpinbox();
     process.env.HOME = home;
     process.env.PATH = `${path.join(fixture, 'bin')}:${saved.PATH}`;
     process.env.FAKE_SPIN_FIXTURE = fixture;
     process.env.TEST_SSH_USER = user;
     // Each test asserts on its own resolve: the subscriptions are disposed in afterAll.
     activate(context);
+    activatedByActivate = spinbox.activations;
 }, 30_000);
 
 const context = { subscriptions: [] as { dispose(): unknown }[] } as unknown as vscodeTypes.ExtensionContext;
@@ -141,7 +183,14 @@ afterEach(() => {
         fs.rmSync(path.join(fixture, f), { force: true });
     }
     shownErrors.length = 0;
+    errorPicks.length = 0;
+    executed.length = 0;
     reported.length = 0;
+    spinbox.cliPath = namesTheTestSpin;
+    spinbox.shown.length = 0;
+    spinbox.answers.length = 0;
+    spinbox.onShow = undefined;
+    installSpinbox();
     progress.cancelOnReport = false;
     env.isTelemetryEnabled = false;
     configOverrides.delete('spinbox.telemetry');
@@ -156,6 +205,7 @@ afterAll(async () => {
     delete process.env.FAKE_SPIN_FIXTURE;
     delete process.env.TEST_SSH_USER;
     configOverrides.clear();
+    installed.clear();
     sshd?.process.kill();
     codeServer?.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -167,8 +217,16 @@ function resolver() {
     return r!;
 }
 
-function resolve(authority: string) {
-    return resolver().resolve(authority, { resolveAttempt: 1 } as vscodeTypes.RemoteAuthorityResolverContext) as Promise<ResolvedAuthority>;
+/** A resolve as VS Code asks for it: resolveAttempt counts the window's resolves, its first open the first. */
+function resolve(authority: string, resolveAttempt = 1) {
+    return resolver().resolve(authority, { resolveAttempt } as vscodeTypes.RemoteAuthorityResolverContext) as Promise<ResolvedAuthority>;
+}
+
+/** What VS Code was thrown by a resolve that failed. */
+async function failure(authority: string, resolveAttempt = 1): Promise<RemoteAuthorityResolverError> {
+    const failed = await resolve(authority, resolveAttempt).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(RemoteAuthorityResolverError);
+    return failed as RemoteAuthorityResolverError;
 }
 
 function get(port: number, urlPath: string): Promise<{ status?: number; body: string }> {
@@ -182,7 +240,7 @@ function get(port: number, urlPath: string): Promise<{ status?: number; body: st
 
 describe('spin+<workspace>', () => {
     it('resolves to a local port that reaches the workspace\'s server, with its token', async () => {
-        answerCode({ workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' });
+        answerCode(CARRIED);
         opensSession();
         const resolved = await resolve('spin+unit-ws');
 
@@ -220,7 +278,7 @@ describe('spin+<workspace>', () => {
         it(`traces the connection's CLI commands as one ${tc.name}`, async () => {
             env.isTelemetryEnabled = tc.telemetry;
             configOverrides.set('spinbox.telemetry', tc.spinbox);
-            answerCode({ workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' });
+            answerCode(CARRIED);
             opensSession();
             await resolve('spin+unit-ws');
 
@@ -243,7 +301,7 @@ describe('spin+<workspace>', () => {
     // (spin#1253): the wait is said where they look, not left as a progress that does not move.
     it('says, while this computer\'s key waits for a passkey, what to do', async () => {
         answerCode(
-            { workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' },
+            CARRIED,
             0,
             [{ confirming_key: { url: 'https://app.example/settings/keys?add=k', fingerprint: 'SHA256:x', name: 'laptop' } }],
         );
@@ -256,7 +314,7 @@ describe('spin+<workspace>', () => {
     // rather than wait them out.
     it('ends the open, and spin code with it, when the person cancels it while the key waits', async () => {
         answerCode(
-            { workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' },
+            CARRIED,
             0,
             [{ confirming_key: { url: 'https://app.example/settings/keys?add=k', fingerprint: 'SHA256:x', name: 'laptop' } }],
             true,
@@ -267,7 +325,7 @@ describe('spin+<workspace>', () => {
     }, 30_000);
 
     it('refuses a workspace that answers with another host key than the session\'s', async () => {
-        answerCode({ workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' });
+        answerCode(CARRIED);
         opensSession();
         const answer = JSON.parse(fs.readFileSync(path.join(fixture, 'session.json'), 'utf8')) as { answer: Record<string, string> };
         answerSession({ ...answer.answer, host_key: fs.readFileSync(path.join(fixture, 'ca.pub'), 'utf8').trim().split(' ').slice(0, 2).join(' ') });
@@ -276,20 +334,176 @@ describe('spin+<workspace>', () => {
         expect(calls().map(c => c[0])).toEqual(['code', 'ssh-session', 'tunnel']);
     }, 30_000);
 
+    // Spinbox's route() activates this extension to learn whether it opens workspaces: activating
+    // Spinbox in turn would have each wait on the other.
+    it('activates Spinbox to open a workspace, never when it is activated', () => {
+        expect(activatedByActivate).toBe(0);
+    });
+
+    const keyNotEnrolled = {
+        error: {
+            code: 'key_not_enrolled', message: 'this machine\'s key is not enrolled', action: 'add_key',
+            url: 'https://app.example/settings/keys', next: [{ says: 'Add this machine\'s key with your passkey' }],
+        },
+    };
+    const notSignedIn = { error: { code: 'not_signed_in', message: 'not logged in: run \'spin login\'', action: 'login' } };
+    const cliOutdated = { error: { code: 'cli_outdated', message: 'this spin is 1.0.0 and the installation runs 1.1.0', action: 'update', release: '1.1.0' } };
+
+    // Spinbox shows what the CLI reported the way it shows its own, from the envelope as the CLI
+    // wrote it: the resolver shows none of it.
     it.each([
         ['spin code', 'code', ['code']],
         ['spin ssh-session', 'session', ['code', 'ssh-session']],
-    ])('shows a refusal of %s with its one action, and tells VS Code not to retry it', async (_name, refuses, ran) => {
-        const refusal = { error: { code: 'key_not_enrolled', message: 'this machine\'s key is not enrolled', action: 'add_key', url: 'https://app.example/settings/keys' } };
-        answerCode(refuses === 'code' ? refusal : { workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' }, refuses === 'code' ? 1 : 0);
-        answerSession(refusal, 1);
-        const failed = await resolve('spin+unit-ws').catch((e: unknown) => e);
+    ])('hands Spinbox a failure of %s as the CLI wrote it, and ends the open when the person dismisses it', async (_name, refuses, ran) => {
+        answerCode(refuses === 'code' ? keyNotEnrolled : CARRIED, refuses === 'code' ? 1 : 0);
+        answerSession(keyNotEnrolled, 1);
+        const failed = await failure('spin+unit-ws');
 
-        expect(failed).toBeInstanceOf(RemoteAuthorityResolverError);
-        expect((failed as RemoteAuthorityResolverError).temporary).toBe(false);
-        expect(shownErrors).toEqual([['Spinbox could not open unit-ws: this machine\'s key is not enrolled', { modal: true }, 'Add This Machine\'s Key']]);
+        expect(failed.temporary).toBe(false);
+        expect(spinbox.shown).toEqual([keyNotEnrolled]);
+        expect(shownErrors, 'the resolver showed a failure Spinbox shows').toEqual([]);
         expect(calls().map(c => c[0])).toEqual(ran);
     }, 30_000);
+
+    // Spinbox did what the failure asked - signed the person in, updated its CLI, added the key -
+    // and answers that the open is worth running again: it runs, in the same resolve.
+    it('opens again, and connects, when Spinbox answers that the person did what it asked', async () => {
+        answerCode(notSignedIn, 1);
+        spinbox.answers.push(true);
+        spinbox.onShow = () => {
+            answerCode(CARRIED);
+            opensSession();
+        };
+        const resolved = await resolve('spin+unit-ws');
+
+        expect(await get(resolved.port, `/version?tkn=${TOKEN}`)).toEqual({ status: 200, body: COMMIT });
+        expect(spinbox.shown).toEqual([notSignedIn]);
+        expect(calls().map(c => c[0])).toEqual(['code', 'code', 'ssh-session', 'tunnel']);
+        expect(shownErrors).toEqual([]);
+    }, 30_000);
+
+    it('hands Spinbox each failure of an open it ran again, until the person dismisses one', async () => {
+        answerCode(cliOutdated, 1);
+        spinbox.answers.push(true, false);
+        const failed = await failure('spin+unit-ws');
+
+        expect(failed.temporary).toBe(false);
+        expect(spinbox.shown).toEqual([cliOutdated, cliOutdated]);
+        expect(calls().map(c => c[0])).toEqual(['code', 'code']);
+    }, 30_000);
+
+    // The installation moved to a release this spin is behind while the window was open: Spinbox
+    // updates the CLI it runs, which is the one the resolver runs, and the reconnect goes through.
+    it('hands Spinbox a failure that is not temporary on a reconnect too, and reconnects', async () => {
+        answerCode(cliOutdated, 1);
+        spinbox.answers.push(true);
+        spinbox.onShow = () => {
+            answerCode(CARRIED);
+            opensSession();
+        };
+        const resolved = await resolve('spin+unit-ws', 7);
+
+        expect(resolved.connectionToken).toBe(TOKEN);
+        expect(spinbox.shown).toEqual([cliOutdated]);
+    }, 30_000);
+
+    // VS Code tries a resolve it is told is temporary again by itself: on the window's first open
+    // five times at once, which no shortage of room outlasts, so there the person is asked and
+    // Spinbox's Retry is the wait; on a reconnect waiting longer each time, while it says it is
+    // reconnecting, so there it is left to.
+    it.each(['no_capacity', 'unreachable', 'unavailable', 'timed_out'])('hands Spinbox %s on the first open, and leaves it to VS Code on a reconnect', async code => {
+        const temporary = { error: { code, message: `the CLI's words for ${code}`, action: 'retry' } };
+        answerCode(temporary, 1);
+        const first = await failure('spin+unit-ws');
+        expect(first.temporary, 'VS Code was told to try again a failure the person dismissed').toBe(false);
+        expect(spinbox.shown).toEqual([temporary]);
+
+        const reconnect = await failure('spin+unit-ws', 2);
+        expect(reconnect.temporary).toBe(true);
+        expect(spinbox.shown, 'a reconnect VS Code tries again asked the person').toEqual([temporary]);
+        expect(shownErrors).toEqual([]);
+    }, 30_000);
+
+    it('hands Spinbox a CLI answer it does not understand, as the internal failure it is', async () => {
+        answerCode({ answered: 'something else' }, 2);
+        const failed = await failure('spin+unit-ws');
+
+        expect(failed.temporary).toBe(false);
+        expect(spinbox.shown).toEqual([{ error: { code: 'internal', action: 'details', message: 'spin code: it exited 2 and wrote no answer' } }]);
+    }, 30_000);
+
+    // Opening a workspace is Spinbox's CLI, and its words for what fails: without it, nothing is
+    // run and VS Code is told not to try again.
+    it('refuses, saying to install it, when Spinbox is not installed', async () => {
+        installed.delete('spin-stack.spinbox');
+        const failed = await failure('spin+unit-ws');
+
+        expect(failed.temporary).toBe(false);
+        expect(shownErrors).toEqual([[
+            'Spinbox could not open unit-ws: the Spinbox extension (spin-stack.spinbox), whose spin CLI opens workspaces, is not '
+            + 'installed. Install it with \'spin vscode install\' and open the workspace again.',
+            { modal: true },
+        ]]);
+        expect(fs.existsSync(path.join(fixture, 'calls'))).toBe(false);
+    });
+
+    it.each([
+        ['exports nothing', () => Promise.resolve(undefined), 'is at 0.9.0, a release this Spinbox Remote does not work with'],
+        ['exports another contract', () => Promise.resolve({ ...spinboxApi, apiVersion: 2 }), 'is at 0.9.0, a release this Spinbox Remote does not work with'],
+        ['does not activate', () => Promise.reject(new Error('its CLI is for another platform')), 'did not start (its CLI is for another platform)'],
+    ])('refuses, saying to update it, when Spinbox %s', async (_name, activated, why) => {
+        installSpinbox(activated);
+        const failed = await failure('spin+unit-ws');
+
+        expect(failed.temporary).toBe(false);
+        expect(shownErrors).toEqual([[
+            `Spinbox could not open unit-ws: the Spinbox extension (spin-stack.spinbox) ${why}. `
+            + 'Update Spinbox and Spinbox Remote with \'spin vscode install\' and open the workspace again.',
+            { modal: true },
+        ]]);
+        expect(fs.existsSync(path.join(fixture, 'calls'))).toBe(false);
+    });
+
+    // No try again runs a CLI that is not there, and the setting that names the CLI Spinbox runs
+    // is the way out, a button away.
+    it.each([
+        ['is not there', () => path.join(dir, 'gone', 'spin'), 'does not exist'],
+        ['cannot be executed', () => {
+            const p = path.join(dir, 'spin-not-executable');
+            fs.writeFileSync(p, FAKE_SPIN, { mode: 0o644 });
+            return p;
+        }, 'is not executable'],
+    ])('refuses a CLI that %s, with the setting that names it', async (_name, made, why) => {
+        const binary = made();
+        spinbox.cliPath = () => Promise.resolve(binary);
+        errorPicks.push('Open Settings');
+        const failed = await failure('spin+unit-ws');
+
+        expect(failed.temporary, 'VS Code was told to try again a CLI that cannot run').toBe(false);
+        expect(shownErrors).toEqual([[
+            `Spinbox could not open unit-ws: the spin CLI Spinbox runs, ${binary}, ${why}. `
+            + 'Set spinbox.cliPath to a spin CLI, or clear it to run the one Spinbox carries.',
+            { modal: true },
+            'Open Settings',
+        ]]);
+        await vi.waitFor(() => expect(executed).toEqual([['workbench.action.openSettings', 'spinbox.cliPath']]));
+        expect(spinbox.shown).toEqual([]);
+    }, 30_000);
+
+    it('refuses, with the setting that names one, when Spinbox has no CLI to run', async () => {
+        spinbox.cliPath = () => Promise.reject(new Error('Spinbox carries no spin CLI for linux-riscv64: set spinbox.cliPath to one.'));
+        errorPicks.push('Open Settings');
+        const failed = await failure('spin+unit-ws');
+
+        expect(failed.temporary).toBe(false);
+        expect(shownErrors).toEqual([[
+            'Spinbox could not open unit-ws: Spinbox carries no spin CLI for linux-riscv64: set spinbox.cliPath to one.',
+            { modal: true },
+            'Open Settings',
+        ]]);
+        await vi.waitFor(() => expect(executed).toEqual([['workbench.action.openSettings', 'spinbox.cliPath']]));
+        expect(fs.existsSync(path.join(fixture, 'calls'))).toBe(false);
+    });
 
     it('refuses an ssh older than OpenSSH 9.9 before running anything, and says why', async () => {
         const old = path.join(dir, 'old');
@@ -298,9 +512,7 @@ describe('spin+<workspace>', () => {
         const path_ = process.env.PATH;
         process.env.PATH = `${old}:${saved.PATH}`;
         try {
-            const failed = await resolve('spin+unit-ws').catch((e: unknown) => e);
-            expect(failed).toBeInstanceOf(RemoteAuthorityResolverError);
-            expect((failed as RemoteAuthorityResolverError).temporary).toBe(false);
+            expect((await failure('spin+unit-ws')).temporary).toBe(false);
         } finally {
             process.env.PATH = path_;
         }

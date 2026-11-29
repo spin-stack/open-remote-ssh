@@ -5,7 +5,7 @@ import * as path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { SpinCli } from '../../src/spin/cli';
 import { openWorkspace, type OpenedWorkspace } from '../../src/spin/open';
-import { SpinRefusal } from '../../src/spin/refusal';
+import { CliFailure } from '../../src/spin/refusal';
 
 // The resolver's core against a real Spinbox installation and the real spin CLI - nothing
 // stands in for either. It needs spin's e2e stack (`task e2e:up` and `task e2e:workspaces` in
@@ -17,7 +17,7 @@ import { SpinRefusal } from '../../src/spin/refusal';
 //   SPIN_E2E_COMMIT the VS Code commit the stack publishes a server for (spin's versions.yaml vscode)
 //
 // What it asserts is what a person is shown: a server that answers, the same one on a
-// reconnect, and each refusal's words and action.
+// reconnect, and the words of what the CLI reports failing, which Spinbox shows.
 
 const cliPath = process.env.SPIN_E2E_CLI ?? '';
 const home = process.env.SPIN_E2E_HOME ?? '';
@@ -49,13 +49,13 @@ function open(workspace: string, h = home, start = true) {
     });
 }
 
-async function refusalOf(p: Promise<OpenedWorkspace>) {
+async function failureOf(p: Promise<OpenedWorkspace>) {
     try {
         const opened = await p;
         await opened.connection.close();
     } catch (e) {
-        if (e instanceof SpinRefusal) {
-            return e.refusal;
+        if (e instanceof CliFailure) {
+            return e.error;
         }
         throw e;
     }
@@ -105,9 +105,9 @@ describe('a Spinbox workspace through the real CLI', () => {
     }, 5 * 60_000);
 
     it('says a stopped workspace is stopped when it is not to be started', async () => {
-        const refusal = await refusalOf(open(stopped, home, false));
-        expect(refusal.code).toBe('workspace_stopped');
-        expect(refusal.message).toMatch(/stopped/i);
+        const failure = await failureOf(open(stopped, home, false));
+        expect(failure.code).toBe('workspace_stopped');
+        expect(failure.message).toMatch(/stopped/i);
     }, 5 * 60_000);
 
     // spin#1253: the CLI adds a machine's key with the person's passkey rather than be refused for

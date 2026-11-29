@@ -24,15 +24,16 @@ path.
 | `src/extension.ts` | Activation: the resolver registered for `spin`, the show-log command. |
 | `src/logger.ts` | The output channel. |
 | `src/spin/authority.ts` | `spin+<workspace>` parsed. |
-| `src/spin/resolver.ts` | The VS Code resolver: this editor's commit, progress, the local port, a refusal shown with its action. |
+| `src/spin/resolver.ts` | The VS Code resolver: this editor's commit, progress, the local port; a failure the CLI reported handed to Spinbox, which answers whether to open again, and a refusal of its own shown with its action. |
+| `src/spin/spinbox.ts` | The Spinbox extension's exports, the contract between the two: the CLI it runs, and the failures of that CLI it shows. |
 | `src/spin/open.ts` | The flow, with no VS Code in it so `test/e2e` drives it: the OpenSSH checked, `spin code`, `spin ssh-session`, ssh over `spin tunnel`, the server started. |
-| `src/spin/cli.ts` | The spin CLI, the only client of an installation. |
+| `src/spin/cli.ts` | The spin CLI, the only client of an installation; one that cannot run refused, with the setting that names it. |
 | `src/spin/contract.ts` | The CLI's JSON answers. |
 | `src/spin/openssh.ts` | The ssh on the PATH held to OpenSSH 9.9 or newer: the one key exchange a workspace accepts, `mlkem768x25519-sha256`. |
 | `src/spin/keys.ts` | The host key pinned to the launch claim's, as ssh-session answers it. |
 | `src/spin/connection.ts` | The system `ssh`: a ControlMaster over `spin tunnel`, exec through it, and the loopback port to the server (`ssh -W`). |
 | `src/spin/serverStart.ts` | The server from the extension disk, never downloaded, and its answer read. |
-| `src/spin/refusal.ts` | What a person is shown. |
+| `src/spin/refusal.ts` | What stops an open: the resolver's own refusals, with their action, and the CLI's failures, which Spinbox shows. |
 | `src/typings/` | VS Code's proposed `resolvers` API, as Microsoft wrote it. |
 
 ## Conventions

@@ -3,14 +3,15 @@
 // running with this commit's server (`spin code`), a session opened by the CLI
 // (`spin ssh-session`), ssh over the CLI's tunnel (`spin tunnel`) held to the launch claim's host
 // key and authenticated by the workspace's certificate, and the server started from the extension
-// disk. Every refusal is a SpinRefusal saying what to do.
+// disk. A failure the CLI reported is a CliFailure, for Spinbox to show; every refusal of its own
+// a SpinRefusal saying what to do.
 
 import * as crypto from 'crypto';
 import type { SpinCli } from './cli';
 import SSHConnection from './connection';
 import { parseHostKey } from './keys';
 import { checkOpenSSH } from './openssh';
-import { refusalOf, SpinRefusal } from './refusal';
+import { CliFailure, SpinRefusal } from './refusal';
 import { readServerStart, serverStartScript, ServerStartError, shCommand } from './serverStart';
 
 export interface OpenOptions {
@@ -44,7 +45,6 @@ export async function openWorkspace(o: OpenOptions): Promise<OpenedWorkspace> {
             code: 'platform_unsupported',
             message: 'Spinbox opens workspaces from Linux and macOS: the spin CLI is built for those alone, '
                 + 'and OpenSSH for Windows has no ControlMaster, which the connection to the server rides on.',
-            temporary: false,
         });
     }
     const ssh = await checkOpenSSH(o.cli.env);
@@ -58,7 +58,7 @@ export async function openWorkspace(o: OpenOptions): Promise<OpenedWorkspace> {
         onConfirmingKey: c => o.say?.(`Confirm with your passkey, in the browser page spin opened, that ${c.name} connects to your workspaces`),
     });
     if ('error' in answer) {
-        throw new SpinRefusal(refusalOf(answer.error));
+        throw new CliFailure(answer.error);
     }
     if (answer.ok.server !== 'carried') {
         throw new SpinRefusal({
@@ -66,14 +66,13 @@ export async function openWorkspace(o: OpenOptions): Promise<OpenedWorkspace> {
             message: `${o.workspace} has no server for VS Code ${o.version ?? o.commit} on the installation's extension disk`
                 + (answer.ok.not_given ? `: ${answer.ok.not_given}` : '')
                 + '. Spinbox does not download one: an administrator publishes it in Admin → Extensions.',
-            temporary: false,
         });
     }
 
     o.log(`spin ssh-session ${o.workspace}`);
     const session = await o.cli.session(o.workspace);
     if ('error' in session) {
-        throw new SpinRefusal(refusalOf(session.error));
+        throw new CliFailure(session.error);
     }
     const connection = new SSHConnection({
         user: WORKSPACE_USER,
@@ -94,7 +93,7 @@ export async function openWorkspace(o: OpenOptions): Promise<OpenedWorkspace> {
     } catch (e) {
         await connection.close().catch(() => undefined);
         if (e instanceof ServerStartError) {
-            throw new SpinRefusal({ code: 'server_did_not_start', message: e.message, temporary: false });
+            throw new SpinRefusal({ code: 'server_did_not_start', message: e.message });
         }
         throw e;
     }
