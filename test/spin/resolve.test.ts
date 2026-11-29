@@ -320,7 +320,10 @@ describe('spin+<workspace>', () => {
             true,
         );
         progress.cancelOnReport = true;
-        await expect(resolve('spin+unit-ws')).rejects.toBeInstanceOf(RemoteAuthorityResolverError);
+        const failed = await resolve('spin+unit-ws').then(() => undefined, (e: unknown) => e);
+        expect(failed).toBeInstanceOf(RemoteAuthorityResolverError);
+        // Told temporary, VS Code would run spin code, and its passkey wait, again at once.
+        expect((failed as RemoteAuthorityResolverError).temporary, 'a cancel VS Code tries again').toBe(false);
         expect(calls().map(c => c[0]), 'the open went on past its cancel').toEqual(['code']);
     }, 30_000);
 

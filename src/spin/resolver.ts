@@ -79,20 +79,30 @@ export class SpinboxResolver implements vscode.RemoteAuthorityResolver, vscode.D
 
     /** One open of the workspace, with its progress: the local port VS Code connects to, and the server's token. */
     private async open(cli: SpinCli, workspace: string, commit: string): Promise<vscode.ResolvedAuthority> {
-        const opened = await vscode.window.withProgress({
-            location: vscode.ProgressLocation.Notification,
-            title: `Opening Spinbox workspace ${workspace}`,
-            // spin code waits up to ten minutes for a passkey that adds this computer's key.
-            cancellable: true,
-        }, (progress, token) => {
-            const cancelled = new AbortController();
-            token.onCancellationRequested(() => cancelled.abort());
-            return openWorkspace({
-                cli, workspace, commit, version: vscode.version, start: true, signal: cancelled.signal,
-                log: line => this.logger.trace(line),
-                say: message => progress.report({ message }),
+        const cancelled = new AbortController();
+        let opened: OpenedWorkspace;
+        try {
+            opened = await vscode.window.withProgress({
+                location: vscode.ProgressLocation.Notification,
+                title: `Opening Spinbox workspace ${workspace}`,
+                // spin code waits up to ten minutes for a passkey that adds this computer's key.
+                cancellable: true,
+            }, (progress, token) => {
+                token.onCancellationRequested(() => cancelled.abort());
+                return openWorkspace({
+                    cli, workspace, commit, version: vscode.version, start: true, signal: cancelled.signal,
+                    log: line => this.logger.trace(line),
+                    say: message => progress.report({ message }),
+                });
             });
-        });
+        } catch (e) {
+            // The person ended it: VS Code, told it may pass, would run it again at once, the
+            // passkey wait with it, up to five times.
+            if (cancelled.signal.aborted) {
+                throw vscode.RemoteAuthorityResolverError.NotAvailable(`opening ${workspace} was cancelled`, true);
+            }
+            throw e;
+        }
         this.opened = opened;
         const localPort = await opened.connection.forwardLocal(opened.port);
         this.logger.info(`Spinbox workspace '${workspace}' (${opened.workspaceId}) open on 127.0.0.1:${localPort}`);
