@@ -3,6 +3,11 @@ import { readCodeAnswer, readSessionAnswer } from '../../src/spin/contract';
 
 const result = { workspace_id: 'w1', host: 'spin.ws', folder_uri: 'vscode-remote://ssh-remote+spin.ws/root', server: 'carried' };
 
+/** What a CLI that answered nothing this extension understands is read as: the CLI's own internal envelope. */
+function internal(message: string) {
+    return { code: 'internal', message, envelope: { error: { code: 'internal', action: 'details', message } } };
+}
+
 describe('readCodeAnswer', () => {
     it('takes the result after the preparing lines', () => {
         const stdout = [
@@ -25,7 +30,9 @@ describe('readCodeAnswer', () => {
                 message: 'opening a tunnel to workspace w1: refused (403): key not enrolled',
             },
         };
-        expect(readCodeAnswer(JSON.stringify(envelope), 'Error: ...', 1)).toEqual({ error: envelope.error });
+        expect(readCodeAnswer(JSON.stringify(envelope), 'Error: ...', 1)).toEqual({
+            error: { code: 'key_not_enrolled', message: envelope.error.message, envelope },
+        });
     });
 
     // As spin code (v20261112, origin/main) writes it: indented, after the JSON Lines it wrote.
@@ -41,8 +48,9 @@ describe('readCodeAnswer', () => {
             '}',
             '',
         ].join('\n');
+        const message = 'getting workspace ws: unavailable: dial tcp 127.0.0.1:1: connect: connection refused "}"';
         expect(readCodeAnswer(stdout, 'Error: ...', 1)).toEqual({
-            error: { code: 'unreachable', action: 'retry', message: 'getting workspace ws: unavailable: dial tcp 127.0.0.1:1: connect: connection refused "}"' },
+            error: { code: 'unreachable', message, envelope: { error: { code: 'unreachable', message, action: 'retry' } } },
         });
     });
 
@@ -51,7 +59,7 @@ describe('readCodeAnswer', () => {
         ['a result with an exit status', JSON.stringify(result), '', 1, 'spin code: it exited 1 and wrote no answer'],
         ['a server state it does not know', JSON.stringify({ ...result, server: 'elsewhere' }), '', 0, 'spin code: it exited 0 and wrote no answer'],
     ])('reads %s as an internal error with what the CLI said', (_name, stdout, stderr, exit, message) => {
-        expect(readCodeAnswer(stdout, stderr, exit)).toEqual({ error: { code: 'internal', action: 'details', message } });
+        expect(readCodeAnswer(stdout, stderr, exit)).toEqual({ error: internal(message) });
     });
 });
 
@@ -68,7 +76,9 @@ describe('readSessionAnswer', () => {
 
     it('reads a refusal as the envelope the CLI wrote', () => {
         const envelope = { error: { code: 'workspace_stopped', action: 'start', workspace_id: 'w1', message: 'workspace ws is stopped' } };
-        expect(readSessionAnswer(JSON.stringify(envelope, null, 2), 'Error: ...', 1)).toEqual({ error: envelope.error });
+        expect(readSessionAnswer(JSON.stringify(envelope, null, 2), 'Error: ...', 1)).toEqual({
+            error: { code: 'workspace_stopped', message: 'workspace ws is stopped', envelope },
+        });
     });
 
     it.each([
@@ -77,6 +87,6 @@ describe('readSessionAnswer', () => {
         ['a session with no host key', JSON.stringify({ ...session, host_key: '' }), '', 0, 'spin ssh-session: it exited 0 and wrote no answer'],
         ['a session with no certificate', JSON.stringify({ ...session, certificate: undefined }), '', 0, 'spin ssh-session: it exited 0 and wrote no answer'],
     ])('reads %s as an internal error with what the CLI said', (_name, stdout, stderr, exit, message) => {
-        expect(readSessionAnswer(stdout, stderr, exit)).toEqual({ error: { code: 'internal', action: 'details', message } });
+        expect(readSessionAnswer(stdout, stderr, exit)).toEqual({ error: internal(message) });
     });
 });

@@ -39,7 +39,6 @@ export function checkBanner(banner: string): { warning?: string } {
             message: `ssh is OpenSSH ${major}.${minor} (${said.split(',')[0]}); a workspace needs OpenSSH ${MIN} or newer. `
                 + `Its sshd accepts only the post-quantum key exchange ${KEX_ALGORITHM}, which OpenSSH added in ${MIN}, `
                 + 'and refuses older clients. Update OpenSSH (on macOS, \'brew install openssh\') and open the workspace again.',
-            temporary: false,
         });
     }
     return {};
@@ -67,7 +66,6 @@ export function checkOpenSSH(env: NodeJS.ProcessEnv): Promise<{ warning?: string
                     return reject(new SpinRefusal({
                         code: 'ssh_not_found',
                         message: `a workspace is reached with OpenSSH ${MIN} or newer, and there is no ssh on this machine's PATH`,
-                        temporary: false,
                     }));
                 }
                 try {

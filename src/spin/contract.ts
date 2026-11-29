@@ -33,14 +33,15 @@ export interface SessionResult {
     identity: string;
 }
 
-/** The CLI's error envelope (cmd/cli/cmd/errcode.go). */
+/**
+ * A failure the CLI reported, in its error envelope `{ error: { code, message, action, ... } }`
+ * (cmd/cli/cmd/errcode.go): the code and message the log and VS Code are told, and the envelope
+ * as the CLI wrote it, which Spinbox shows as it shows its own.
+ */
 export interface CliError {
     code: string;
     message: string;
-    action: string;
-    release?: string;
-    workspace_id?: string;
-    url?: string;
+    envelope: unknown;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,13 +56,7 @@ function asCliError(value: unknown): CliError | undefined {
     if (typeof e.code !== 'string' || typeof e.message !== 'string' || typeof e.action !== 'string') {
         return undefined;
     }
-    const out: CliError = { code: e.code, message: e.message, action: e.action };
-    for (const key of ['release', 'workspace_id', 'url'] as const) {
-        if (typeof e[key] === 'string') {
-            out[key] = e[key];
-        }
-    }
-    return out;
+    return { code: e.code, message: e.message, envelope: value };
 }
 
 /**
@@ -141,8 +136,12 @@ export function readSessionAnswer(stdout: string, stderr: string, exitCode: numb
     return { error: noAnswer('ssh-session', stderr, exitCode) };
 }
 
-/** A command that answered neither a result nor an envelope: a CLI this extension does not understand. */
+/**
+ * A command that answered neither a result nor an envelope: a CLI this extension does not
+ * understand, in the envelope the CLI writes for a failure it did not expect.
+ */
 function noAnswer(command: string, stderr: string, exitCode: number | null): CliError {
     const said = stderr.trim().split(/\r?\n/).pop() || `it exited ${exitCode} and wrote no answer`;
-    return { code: 'internal', action: 'details', message: `spin ${command}: ${said}` };
+    const error = { code: 'internal', action: 'details', message: `spin ${command}: ${said}` };
+    return { code: error.code, message: error.message, envelope: { error } };
 }

@@ -23,7 +23,8 @@ The unit tests run OpenSSH: `test/sshd.ts` starts a real sshd set up as a worksp
 certificates only and accepts the key exchange `mlkem768x25519-sha256` alone, which takes
 OpenSSH 9.9 - `test/spin/connection.sshd.test.ts` connects to it with this machine's `ssh` as the
 extension does, and `test/spin/resolve.test.ts` opens `spin+<workspace>` from the extension's
-activation to a request its server answers, with a stand-in CLI and that sshd as the workspace.
+activation to a request its server answers, with a stand-in Spinbox and CLI and that sshd as the
+workspace.
 
 ## The Spinbox resolver against a real installation
 
