@@ -32,11 +32,11 @@ export interface ConfirmingKey {
 }
 
 function confirmingKeyOf(line: string): ConfirmingKey | undefined {
-    if (!line.includes('"confirming_key"')) {
+    if (!line.includes('"confirmingKey"')) {
         return undefined;
     }
     try {
-        const c = (JSON.parse(line) as { confirming_key?: Partial<ConfirmingKey> }).confirming_key;
+        const c = (JSON.parse(line) as { confirmingKey?: Partial<ConfirmingKey> }).confirmingKey;
         return c && typeof c.url === 'string'
             ? { url: c.url, fingerprint: String(c.fingerprint ?? ''), name: String(c.name ?? 'this computer') }
             : undefined;

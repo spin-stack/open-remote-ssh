@@ -64,7 +64,7 @@ export async function openWorkspace(o: OpenOptions): Promise<OpenedWorkspace> {
         throw new SpinRefusal({
             code: 'server_not_carried',
             message: `${o.workspace} has no server for VS Code ${o.version ?? o.commit} on the installation's extension disk`
-                + (answer.ok.not_given ? `: ${answer.ok.not_given}` : '')
+                + (answer.ok.notGiven ? `: ${answer.ok.notGiven}` : '')
                 + '. Spinbox does not download one: an administrator publishes it in Admin → Extensions.',
         });
     }
@@ -79,7 +79,7 @@ export async function openWorkspace(o: OpenOptions): Promise<OpenedWorkspace> {
         proxyCommand: o.cli.tunnelCommand(session.ok.session),
         identity: session.ok.identity,
         certificate: session.ok.certificate,
-        hostKey: parseHostKey(session.ok.host_key),
+        hostKey: parseHostKey(session.ok.hostKey),
         env: o.cli.env,
         log: o.log,
         readyTimeoutMs: o.readyTimeoutMs ?? 60_000,
@@ -89,7 +89,7 @@ export async function openWorkspace(o: OpenOptions): Promise<OpenedWorkspace> {
         const id = `spinbox-${crypto.randomBytes(8).toString('hex')}`;
         const { stdout } = await connection.exec(shCommand(serverStartScript(o.commit, id)));
         const started = readServerStart(stdout, id, o.commit);
-        return { workspaceId: answer.ok.workspace_id, connection, ...started };
+        return { workspaceId: answer.ok.workspaceId, connection, ...started };
     } catch (e) {
         await connection.close().catch(() => undefined);
         if (e instanceof ServerStartError) {

@@ -111,7 +111,7 @@ function installSpinbox(activated: () => Promise<unknown> = () => Promise.resolv
 /** How many times activating this extension activated Spinbox. */
 let activatedByActivate: number;
 
-const CARRIED = { workspace_id: 'w1', host: 'spin.unit-ws', folder_uri: 'vscode-remote://spin+unit-ws/root', server: 'carried' };
+const CARRIED = { workspaceId: 'w1', host: 'spin.unit-ws', folderUri: 'vscode-remote://spin+unit-ws/root', server: 'carried' };
 
 function answerCode(answer: unknown, exit = 0, before: unknown[] = [], hang = false) {
     fs.writeFileSync(path.join(fixture, 'code.json'), JSON.stringify({ answer, exit, before, hang }));
@@ -148,9 +148,9 @@ beforeAll(async () => {
     keygen('-s', path.join(fixture, 'ca'), '-I', 'spin-test', '-n', user, '-V', '+5m', `${identity}.pub`);
     fs.renameSync(`${identity}-cert.pub`, path.join(fixture, 'user-cert.pub'));
     opensSession = () => answerSession({
-        workspace_id: 'w1', session: SESSION, identity,
+        workspaceId: 'w1', session: SESSION, identity,
         certificate: fs.readFileSync(path.join(fixture, 'user-cert.pub'), 'utf8').trim(),
-        host_key: fs.readFileSync(path.join(fixture, 'host.pub'), 'utf8').trim().split(' ').slice(0, 2).join(' '),
+        hostKey: fs.readFileSync(path.join(fixture, 'host.pub'), 'utf8').trim().split(' ').slice(0, 2).join(' '),
     });
 
     codeServer = http.createServer((req, res) => {
@@ -303,7 +303,7 @@ describe('spin+<workspace>', () => {
         answerCode(
             CARRIED,
             0,
-            [{ confirming_key: { url: 'https://app.example/settings/keys?add=k', fingerprint: 'SHA256:x', name: 'laptop' } }],
+            [{ confirmingKey: { url: 'https://app.example/settings/keys?add=k', fingerprint: 'SHA256:x', name: 'laptop' } }],
         );
         opensSession();
         await resolve('spin+unit-ws');
@@ -316,7 +316,7 @@ describe('spin+<workspace>', () => {
         answerCode(
             CARRIED,
             0,
-            [{ confirming_key: { url: 'https://app.example/settings/keys?add=k', fingerprint: 'SHA256:x', name: 'laptop' } }],
+            [{ confirmingKey: { url: 'https://app.example/settings/keys?add=k', fingerprint: 'SHA256:x', name: 'laptop' } }],
             true,
         );
         progress.cancelOnReport = true;
@@ -331,7 +331,7 @@ describe('spin+<workspace>', () => {
         answerCode(CARRIED);
         opensSession();
         const answer = JSON.parse(fs.readFileSync(path.join(fixture, 'session.json'), 'utf8')) as { answer: Record<string, string> };
-        answerSession({ ...answer.answer, host_key: fs.readFileSync(path.join(fixture, 'ca.pub'), 'utf8').trim().split(' ').slice(0, 2).join(' ') });
+        answerSession({ ...answer.answer, hostKey: fs.readFileSync(path.join(fixture, 'ca.pub'), 'utf8').trim().split(' ').slice(0, 2).join(' ') });
 
         await expect(resolve('spin+unit-ws')).rejects.toBeInstanceOf(RemoteAuthorityResolverError);
         expect(calls().map(c => c[0])).toEqual(['code', 'ssh-session', 'tunnel']);

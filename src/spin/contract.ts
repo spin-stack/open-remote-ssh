@@ -1,20 +1,20 @@
 // What the spin CLI answers with `-o json` (spin-stack/spin#833): one JSON object on stdout and
-// exit 0, or an error envelope on stdout and exit 1. `spin code` writes JSON Lines - a
-// `{"preparing": ...}` line while the installation prepares the server, then its result - so its
-// answer is its last line.
+// exit 0, or an error envelope on stdout and the exit status of its kind (`spin help exit-codes`).
+// Keys are camelCase (spin#1605). `spin code` writes JSON Lines - a `{"preparing": ...}` line
+// while the installation prepares the server, then its result - so its answer is its last line.
 
 /** `spin code <workspace> --no-open --vscode-commit <commit> -o json`. */
 export interface CodeResult {
-    workspace_id: string;
+    workspaceId: string;
     host: string;
-    folder_uri: string;
+    folderUri: string;
     /**
      * Where the workspace's server for that commit is: `carried` on the extension disk the
      * installation publishes, `downloaded` by an earlier client into $HOME, or `missing`.
      */
     server: 'carried' | 'downloaded' | 'missing';
     /** Why the installation could not give the workspace the server, when it could not. */
-    not_given?: string;
+    notGiven?: string;
 }
 
 /**
@@ -22,13 +22,13 @@ export interface CodeResult {
  * workspace's sshd, after the CLI held the guest's key to its launch's claim.
  */
 export interface SessionResult {
-    workspace_id: string;
+    workspaceId: string;
     /** What `spin tunnel` carries, once: a name, never the relay's credential. */
     session: string;
     /** The OpenSSH certificate the workspace signed over the identity's public key, for root. */
     certificate: string;
     /** The only key the workspace's sshd may answer with, as an authorized_keys line holds it. */
-    host_key: string;
+    hostKey: string;
     /** The private key the certificate is for, which the CLI chose. */
     identity: string;
 }
@@ -107,14 +107,14 @@ export function readCodeAnswer(stdout: string, stderr: string, exitCode: number 
         return { error };
     }
     if (exitCode === 0 && isRecord(last)
-        && typeof last.workspace_id === 'string' && typeof last.host === 'string'
-        && typeof last.folder_uri === 'string'
+        && typeof last.workspaceId === 'string' && typeof last.host === 'string'
+        && typeof last.folderUri === 'string'
         && (last.server === 'carried' || last.server === 'downloaded' || last.server === 'missing')) {
         const result: CodeResult = {
-            workspace_id: last.workspace_id, host: last.host, folder_uri: last.folder_uri, server: last.server,
+            workspaceId: last.workspaceId, host: last.host, folderUri: last.folderUri, server: last.server,
         };
-        if (typeof last.not_given === 'string') {
-            result.not_given = last.not_given;
+        if (typeof last.notGiven === 'string') {
+            result.notGiven = last.notGiven;
         }
         return { ok: result };
     }
@@ -128,10 +128,10 @@ export function readSessionAnswer(stdout: string, stderr: string, exitCode: numb
     if (error) {
         return { error };
     }
-    const fields = ['workspace_id', 'session', 'certificate', 'host_key', 'identity'] as const;
+    const fields = ['workspaceId', 'session', 'certificate', 'hostKey', 'identity'] as const;
     if (exitCode === 0 && isRecord(last) && fields.every(f => typeof last[f] === 'string' && last[f] !== '')) {
         const s = last as Record<(typeof fields)[number], string>;
-        return { ok: { workspace_id: s.workspace_id, session: s.session, certificate: s.certificate, host_key: s.host_key, identity: s.identity } };
+        return { ok: { workspaceId: s.workspaceId, session: s.session, certificate: s.certificate, hostKey: s.hostKey, identity: s.identity } };
     }
     return { error: noAnswer('ssh-session', stderr, exitCode) };
 }
