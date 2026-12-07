@@ -27,13 +27,13 @@
 		"test:e2e": "vitest run --config vitest.e2e.config.mts"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.6.8",
-		"@types/node": "22.20.5",
+		"@biomejs/biome": "2.6.9",
+		"@types/node": "22.20.7",
 		"@types/vscode": "1.146.0",
-		"@vitest/coverage-v8": "5.1.1",
+		"@vitest/coverage-v8": "5.1.2",
 		"esbuild": "0.28.2",
 		"typescript": "7.0.2",
-		"vitest": "5.1.1"
+		"vitest": "5.1.2"
 	},
 	"activationEvents": [
 		"onResolveRemoteAuthority:spin"
