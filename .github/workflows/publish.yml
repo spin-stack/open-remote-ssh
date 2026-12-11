@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: spin-stack/go-tools@d16be7bf91b03b228e6e2caeb2fdf1c53254010f # v20261129.06
+      - uses: spin-stack/go-tools@f34d3ebccad9ad8578e9c9485a09bd9d292b8446 # v20261211.02
       - run: task publish:check
       - run: task install
       - run: task publish:github
