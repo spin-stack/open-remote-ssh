@@ -97,7 +97,7 @@ tasks:
   publish:github:
     desc: >-
       The tag's GitHub release, with spinbox-remote-<version>.vsix, SHA256SUMS of it and
-      SHA256SUMS.sigstore.json - cosign's keyless signature of SHA256SUMS as the Publish workflow
+      SHA256SUMS.sigstore.json - cosign's keyless ECDSA P-384 signature of SHA256SUMS as the Publish workflow
       at the tag, verified before anything is uploaded. A release the tag already has gets these
       files again, over the ones it had: a run is run again whole. Needs GH_TOKEN and the job's
       OIDC token.
@@ -113,7 +113,8 @@ tasks:
       - rm -rf {{.RELEASE_DIR}} && mkdir -p {{.RELEASE_DIR}}
       - cp spinbox-remote.vsix {{.RELEASE_DIR}}/spinbox-remote-{{.VERSION}}.vsix
       - cd {{.RELEASE_DIR}} && sha256sum spinbox-remote-{{.VERSION}}.vsix > SHA256SUMS
-      - '{{.COSIGN}} sign-blob --yes --bundle {{.RELEASE_DIR}}/SHA256SUMS.sigstore.json {{.RELEASE_DIR}}/SHA256SUMS'
+      # P-384, not cosign's default P-256: spin-stack signs with no P-256 key (spin-stack/spin#2318).
+      - '{{.COSIGN}} sign-blob --yes --signing-algorithm=ecdsa-sha2-384-nistp384 --bundle {{.RELEASE_DIR}}/SHA256SUMS.sigstore.json {{.RELEASE_DIR}}/SHA256SUMS'
       # A signature nothing verifies is a step that can quietly stop working: one that does not
       # check fails here, before anything is published.
       - '{{.COSIGN}} verify-blob --bundle {{.RELEASE_DIR}}/SHA256SUMS.sigstore.json --certificate-identity {{.IDENTITY}} --certificate-oidc-issuer https://token.actions.githubusercontent.com {{.RELEASE_DIR}}/SHA256SUMS'
