@@ -43,7 +43,7 @@ jobs:
           go-version-file: go.mod
       # Task and every go-tools command, from go-tools' latest release, before any job's first
       # `task`: no go.mod pins them, and an older pin of this action installs the same release.
-      - uses: spin-stack/go-tools@d16be7bf91b03b228e6e2caeb2fdf1c53254010f # v20261129.06
+      - uses: spin-stack/go-tools@f34d3ebccad9ad8578e9c9485a09bd9d292b8446 # v20261211.02
       - run: task ci
       # The coverage task test wrote, even when a test failed: the summary says so when there is none.
       - if: always()
